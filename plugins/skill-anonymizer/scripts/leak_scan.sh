@@ -13,22 +13,27 @@
 # NAMES you didn't think to list. Always pair this with the SEMANTIC scan in SKILL Step 1.
 #
 # Usage:
-#   leak_scan.sh [repo_dir] [--gate] -t terms.txt [-n "250000 175000 90000"] [--remote owner/repo]
+#   leak_scan.sh [repo_dir] [--gate [--push <url>]] -t terms.txt [-n "250000 175000 90000"] [--remote owner/repo]
 #     --gate   low-false-positive mode for an AUTOMATIC pre-push hook: checks ONLY the
 #              enumerable signals (known terms + known figures), skips the noisy bare-currency
 #              and history/refs sections. Quiet on pass. (Legit illustrative £ won't trip it.)
 #              Run at the top of a git repo, it skips ignored files that git has never committed
 #              (node_modules, .venv, build output); everything else on disk is scanned as before.
+#     --push <url>  with --gate, in a pre-push hook: also scan every line the pushed commits add.
+#              Reads the hook's stdin; pass the hook's $2 (the URL git pushes to, not the remote
+#              name: `git ls-remote <name>` reads the fetch URL, which can differ). Exit 2 if it
+#              cannot tell what the destination already has.
 #     -t  file of known client identifiers (one regex/term per line: names, project IDs, emails)
 #     -n  space-separated raw client figures to hunt as bare integers (symbol-stripped)
 #     --remote  owner/repo to enumerate remote refs + GitHub releases (needs gh)
 # Exits non-zero if any candidate leak is found.
 set -uo pipefail
-REPO="."; TERMS_FILE=""; NUMS=""; REMOTE=""; GATE=0
+REPO="."; TERMS_FILE=""; NUMS=""; REMOTE=""; GATE=0; PUSHING=0; PUSH_URL=""
 # first non-flag arg is the repo dir
 [ $# -gt 0 ] && case "$1" in -*) ;; *) REPO="$1"; shift;; esac
 while [ $# -gt 0 ]; do case "$1" in
   --gate) GATE=1; shift;;
+  --push) PUSHING=1; PUSH_URL="$2"; shift 2;;
   -t) TERMS_FILE="$2"; shift 2;;
   -n) NUMS="$2"; shift 2;;
   --remote) REMOTE="$2"; shift 2;;
@@ -36,9 +41,14 @@ while [ $# -gt 0 ]; do case "$1" in
 esac; done
 export LC_ALL=C   # match bytes: a non-UTF-8 byte (a Latin-1 export) must not hide the rest of its line
 case "$TERMS_FILE" in ""|/*) ;; *) TERMS_FILE="$PWD/$TERMS_FILE";; esac   # resolve before the cd
+if [ "$PUSHING" -eq 1 ]; then
+  [ "$GATE" -eq 1 ] || { echo "leak_scan: --push works only with --gate"; exit 2; }
+  [ -t 0 ] && { echo "leak_scan: --push reads the pre-push hook's ref lines on stdin"; exit 2; }
+fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/leak_scan.XXXXXX") && TMP=$(cd "$TMP" && pwd -P) \
   || { echo "leak_scan: cannot create a temp folder"; exit 2; }
 trap 'rm -rf "$TMP"' EXIT
+[ "$PUSHING" -eq 1 ] && cat > "$TMP/push"   # save the hook's ref lines before anything else reads stdin
 cd "$REPO" || { echo "no such dir: $REPO"; exit 2; }
 FAIL=0
 gx() { grep -v '/\.git/'; }   # drop .git internals (whole-folder scans only)
@@ -77,8 +87,8 @@ fig_pat() {
 # dependency), which trains people to push with --no-verify. An ignored file whose path appears in
 # any commit reachable from a ref or HEAD stays in the scan: data committed and then untracked
 # (git rm --cached + .gitignore) can still be pushed in that commit. Tracked and untracked files,
-# submodules and nested repos are scanned as before; symlinks are not followed. Like the old gate,
-# this scans what is on disk: a term that exists only in unpushed history is not seen here.
+# submodules and nested repos are scanned as before; symlinks are not followed. This part scans
+# what is on disk; --push (scan_push below) adds the history the push sends.
 # If git cannot list any of this, the gate falls back to the whole-folder scan instead of passing.
 GIT_GATE=0
 if [ "$GATE" -eq 1 ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
@@ -125,9 +135,74 @@ scan_figs() {
   fi
 }
 
+# --push: scan the commits this push sends, not just the files on disk. A term that exists only in
+# history otherwise gets out: history from a private remote pushed to a new public one, a commit
+# reachable only from the tag being pushed, or commits a server-side scrub removed that a stale
+# clone pushes back. git gives the hook one line per ref on stdin:
+#   <local ref> <local sha> <remote ref> <remote sha>      (an all-zeros local sha is a delete)
+# The commits scanned are those reachable from the local shas and from none of the destination's
+# tips. The tips come from `git ls-remote <url>` (plus each line's remote sha), never from
+# remote-tracking refs: those are missing when you push by URL and stale after a server-side
+# rewrite. A tip this clone does not have cannot be excluded, so its history is scanned: more
+# blocking, never less. Every line the commits add is checked, a merge against each parent, file
+# paths in the diff headers included. Anything git cannot read stops the scan with exit 2.
+scan_push() {
+  local line f n lsha rsha
+  : > "$TMP/pats"; : > "$TMP/want"; : > "$TMP/have"
+  [ -n "$TERMS" ] && cat "$TERMS" >> "$TMP/pats"
+  [ -n "$(fig_pat)" ] && printf '(^|[^0-9])(%s)([^0-9]|$)\n' "$(fig_pat)" >> "$TMP/pats"
+  [ -s "$TMP/pats" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    read -ra f <<< "$line"; n=${#f[@]}
+    [ "$n" -eq 0 ] && continue
+    [ "$n" -ge 4 ] || { echo "leak_scan: cannot read pre-push line: $line"; exit 2; }
+    lsha=${f[n-3]}; rsha=${f[n-1]}   # from the right: a local ref like HEAD^{/fix bug} has spaces
+    case "$lsha:$rsha" in :*|*:|*[!0-9a-f:]*) echo "leak_scan: cannot read pre-push line: $line"; exit 2;; esac
+    case "$lsha" in *[!0]*) echo "$lsha" >> "$TMP/want";; esac   # all zeros: a delete sends nothing
+    case "$rsha" in *[!0]*) echo "$rsha" >> "$TMP/have";; esac
+  done < "$TMP/push"
+  [ -s "$TMP/want" ] || return 0
+  # git log prints nothing, and exits 0, for a blob or tree, so a tag that points at one would
+  # read as clean. cat-file prints one line per input line, "missing" when it is not a commit.
+  sed 's/$/^{commit}/' "$TMP/want" | git cat-file --batch-check='%(objecttype)' 2>/dev/null > "$TMP/types"
+  if [ "$(grep -cx commit "$TMP/types")" != "$(grep -c '' "$TMP/want")" ]; then
+    echo "leak_scan: this push sends a ref that is not a commit (a tag on a blob or tree?); the gate cannot check it"; exit 2
+  fi
+  git ls-remote "$PUSH_URL" > "$TMP/remote" 2> "$TMP/err" \
+    || { echo "leak_scan: cannot list what '$PUSH_URL' already has, so cannot tell what this push sends: $(head -3 "$TMP/err")"; exit 2; }
+  cut -f1 "$TMP/remote" >> "$TMP/have"
+  sed 's/$/^{commit}/' "$TMP/have" | git cat-file --batch-check='%(objectname) %(objecttype)' 2>/dev/null \
+    | awk '$2 == "commit" { print "^" $1 }' > "$TMP/tips"
+  cat "$TMP/want" "$TMP/tips" > "$TMP/revs"   # through --stdin: GitHub lists a ref per pull request
+  # The -c settings and flags pin the patch text against user config that would change it:
+  # color.ui=always puts escape codes before each "+", log.showRoot=false hides the first commit,
+  # diff.relative limits the diff to a subfolder, log.diffMerges changes what -m shows, a textconv
+  # or external diff rewrites content, and a replace ref swaps in other commits than the ones sent.
+  # tr: awk drops the rest of a line after a NUL byte (binary files are diffed with --text).
+  git --no-replace-objects -c log.diffMerges=separate -c diff.relative=false log --stdin -p -m --root \
+      -U0 --text --no-ext-diff --no-textconv --no-color --no-show-signature --format='commit %H' \
+      < "$TMP/revs" 2> "$TMP/err" \
+    | tr '\000' ' ' \
+    | awk -v ctx="$TMP/ctx" '/^commit [0-9a-f]+$/ { print n + 1 "\t" $2 > ctx; next } /^\+/ { n++; print substr($0, 2) }' \
+    | grep -a -n -iEf "$TMP/pats" > "$TMP/hits"
+  local st=("${PIPESTATUS[@]}")
+  if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ] || [ "${st[2]}" -ne 0 ] || [ "${st[3]}" -gt 1 ]; then
+    echo "leak_scan: could not read the commits this push sends: $(head -3 "$TMP/err")"; exit 2
+  fi
+  [ -s "$TMP/hits" ] || return 0
+  # "N:text" -> "commit <sha>: text", N being the hit's line number among all the added lines.
+  awk -v ctx="$TMP/ctx" 'BEGIN { while ((getline l < ctx) > 0) { split(l, a, "\t"); k++; s[k] = a[1]; c[k] = a[2] } }
+    { i = index($0, ":"); n = substr($0, 1, i - 1) + 0; j = k; while (j > 1 && s[j] > n) j--
+      print "commit " substr(c[j], 1, 12) ": " substr($0, i + 1) }' "$TMP/hits"
+  FAIL=1; echo "  ^ known client term/figure in a commit this push sends (history, not the files on disk)."
+  echo "    Rewrite those commits before pushing, or run the full audit (no --gate) to see every hit."
+}
+
 if [ "$GATE" -eq 1 ]; then
-  # AUTOMATIC GATE: enumerable signals only (low false-positive). No bare-currency, no history.
+  # AUTOMATIC GATE: enumerable signals only (low false-positive). No bare-currency; history only
+  # for what this push sends (--push).
   scan_terms; scan_figs
+  [ "$PUSHING" -eq 1 ] && scan_push
   if [ "$FAIL" -ne 0 ]; then
     echo "leak_scan --gate: BLOCKED — known client term/figure present. Sanitize before pushing to a public remote."
   fi

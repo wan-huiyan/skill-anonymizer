@@ -16,7 +16,7 @@ description: |
   git history + tags + stale branches + GitHub release source-archives — and can be wired as a
   pre-push hook so a leak is blocked before it leaves the machine.
 author: Claude Code
-version: 1.3.1
+version: 1.3.2
 date: 2026-12-11
 ---
 
@@ -332,8 +332,11 @@ To make it **non-skippable** for a repo, wire the scanner as a git **pre-push ho
 carrying a known client term/figure is blocked before it leaves the machine:
 
 ```bash
-# .git/hooks/pre-push  (chmod +x) — or point core.hooksPath at a shared hooks dir for all repos
 #!/usr/bin/env bash
+# .git/hooks/pre-push  (chmod +x) — or point core.hooksPath at a shared hooks dir for all repos
+# git passes the remote name and the URL it pushes to as $1 $2, and the refs it is about to push
+# on stdin. Read stdin first, so nothing below can consume it before the scanner sees it.
+input=$(cat)
 # Resolve across all three install roots. A plugin install creates neither of the first two.
 S="${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/leak_scan.sh}"
 [ -f "$S" ] || S="$HOME/.claude/skills/skill-anonymizer/scripts/leak_scan.sh"
@@ -347,14 +350,26 @@ if [ ! -f "$S" ]; then
   exit 1
 fi
 
-bash "$S" "$(git rev-parse --show-toplevel)" --gate -t .leakterms.txt -n "$(cat .leakfigs 2>/dev/null)" \
-  || { echo "pre-push BLOCKED: candidate client-data leak (see above)."; exit 1; }
+# --push "$2": the URL, not the remote name - a remote's push URL can differ from the URL
+# `git ls-remote <name>` reads.
+printf '%s\n' "$input" | bash "$S" "$(git rev-parse --show-toplevel)" --gate --push "$2" \
+    -t .leakterms.txt -n "$(cat .leakfigs 2>/dev/null)"
+case $? in
+  0) ;;
+  2) echo "pre-push BLOCKED: the leak scan could not run or could not tell what this push sends (see above)."; exit 1;;
+  *) echo "pre-push BLOCKED: candidate client-data leak (see above)."; exit 1;;
+esac
 ```
 
 `--gate` scans the files on disk, except ignored files whose path is in no commit, so dependency,
 cache and build folders (`node_modules`, `.venv`, `dist`) cannot block a clean push. Data that was
-committed and then ignored is still scanned. It does not read unpushed history: a term that exists
-only in a commit, not on disk, gets through (run the full audit before a first public push).
+committed and then ignored is still scanned. `--push` adds the history the push sends: every line
+added by a commit that the destination does not already have, including commits reachable only
+from a pushed tag. What the destination has comes from `git ls-remote` on the push URL, not from
+your remote-tracking refs, which are missing when you push by URL and stale after someone rewrote
+the remote. If the destination cannot be listed, or a pushed tag points at a blob or tree, the
+push is blocked (exit 2) rather than let through unchecked. Commit messages, author emails and
+tag names are not scanned yet; run the full audit before a first public push.
 Without `--gate` the hook would run the full audit on every push. A repo with no `.leakterms.txt`
 pushes with a warning; an invalid pattern in the file blocks the push.
 
