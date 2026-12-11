@@ -37,7 +37,8 @@ while [ $# -gt 0 ]; do case "$1" in
   -t) TERMS_FILE="$2"; shift 2;;
   -n) NUMS="$2"; shift 2;;
   --remote) REMOTE="$2"; shift 2;;
-  *) shift;;
+  # Unknown options stop the scan: a mistyped --push would otherwise skip the history scan quietly.
+  *) echo "leak_scan: unknown option: $1"; exit 2;;
 esac; done
 export LC_ALL=C   # match bytes: a non-UTF-8 byte (a Latin-1 export) must not hide the rest of its line
 case "$TERMS_FILE" in ""|/*) ;; *) TERMS_FILE="$PWD/$TERMS_FILE";; esac   # resolve before the cd
@@ -144,10 +145,43 @@ scan_figs() {
 # tips. The tips come from `git ls-remote <url>` (plus each line's remote sha), never from
 # remote-tracking refs: those are missing when you push by URL and stale after a server-side
 # rewrite. A tip this clone does not have cannot be excluded, so its history is scanned: more
-# blocking, never less. Every line the commits add is checked, a merge against each parent, file
-# paths in the diff headers included. Anything git cannot read stops the scan with exit 2.
+# blocking, never less. Checked: every line the commits add (a merge against each parent) and the
+# name of every file they add. Anything git cannot read stops the scan with exit 2.
+#
+# log_grep <label> <awk program> <git log options...>: run one git log over the pushed commits,
+# keep the lines the awk program prints, and report each match as "commit <sha>: <label><text>".
+# The -c settings and flags pin git's output against user config that would change it:
+# color.ui=always puts escape codes before each "+", log.showRoot=false hides the first commit,
+# diff.relative limits the diff to a subfolder, log.diffMerges changes what -m shows, a textconv or
+# external diff rewrites content, core.quotePath escapes non-ASCII file names, and a replace ref
+# swaps in other commits than the ones sent. tr deletes NUL bytes: awk drops the rest of a line
+# after one, and UTF-16 text (an Excel "Unicode Text" export) has one after every ASCII letter.
+log_grep() {
+  local label=$1 prog=$2; shift 2
+  : > "$TMP/ctx"
+  git --no-replace-objects -c log.diffMerges=separate -c diff.relative=false -c core.quotePath=false \
+      log --stdin -m --root --no-ext-diff --no-textconv --no-color --no-show-signature \
+      --format='commit %H' "$@" < "$TMP/revs" 2> "$TMP/err" \
+    | tr -d '\000' \
+    | awk -v ctx="$TMP/ctx" "$prog" \
+    | grep -a -n -iEf "$TMP/pats" > "$TMP/hits"
+  local st=("${PIPESTATUS[@]}")
+  if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ] || [ "${st[2]}" -ne 0 ] || [ "${st[3]}" -gt 1 ]; then
+    echo "leak_scan: could not read the commits this push sends: $(head -3 "$TMP/err")"; exit 2
+  fi
+  [ -s "$TMP/hits" ] || return 0
+  # "N:text" -> "commit <sha>: text". The awk program wrote "<first line number> <sha>" to ctx at
+  # each commit, numbering only the lines it kept, so the hit's commit is the last start <= N.
+  awk -v ctx="$TMP/ctx" -v label="$label" '
+    BEGIN { while ((getline l < ctx) > 0) { split(l, a, "\t"); k++; s[k] = a[1]; c[k] = a[2] } }
+    { i = index($0, ":"); n = substr($0, 1, i - 1) + 0; j = k; while (j > 1 && s[j] > n) j--
+      print "commit " substr(c[j], 1, 12) ": " label substr($0, i + 1) }' "$TMP/hits"
+  FAIL=1; PUSH_HIT=1
+}
+PUSH_HIT=0
+
 scan_push() {
-  local line f n lsha rsha
+  local line f n lsha rsha missing
   : > "$TMP/pats"; : > "$TMP/want"; : > "$TMP/have"
   [ -n "$TERMS" ] && cat "$TERMS" >> "$TMP/pats"
   [ -n "$(fig_pat)" ] && printf '(^|[^0-9])(%s)([^0-9]|$)\n' "$(fig_pat)" >> "$TMP/pats"
@@ -171,31 +205,20 @@ scan_push() {
   git ls-remote "$PUSH_URL" > "$TMP/remote" 2> "$TMP/err" \
     || { echo "leak_scan: cannot list what '$PUSH_URL' already has, so cannot tell what this push sends: $(head -3 "$TMP/err")"; exit 2; }
   cut -f1 "$TMP/remote" >> "$TMP/have"
-  sed 's/$/^{commit}/' "$TMP/have" | git cat-file --batch-check='%(objectname) %(objecttype)' 2>/dev/null \
-    | awk '$2 == "commit" { print "^" $1 }' > "$TMP/tips"
+  sed 's/$/^{commit}/' "$TMP/have" | git cat-file --batch-check='%(objectname) %(objecttype)' 2>/dev/null > "$TMP/peeled"
+  awk '$2 == "commit" { print "^" $1 }' "$TMP/peeled" > "$TMP/tips"
+  missing=$(awk '$NF == "missing" { print $1 }' "$TMP/peeled" | sort -u | grep -c '')
   cat "$TMP/want" "$TMP/tips" > "$TMP/revs"   # through --stdin: GitHub lists a ref per pull request
-  # The -c settings and flags pin the patch text against user config that would change it:
-  # color.ui=always puts escape codes before each "+", log.showRoot=false hides the first commit,
-  # diff.relative limits the diff to a subfolder, log.diffMerges changes what -m shows, a textconv
-  # or external diff rewrites content, and a replace ref swaps in other commits than the ones sent.
-  # tr: awk drops the rest of a line after a NUL byte (binary files are diffed with --text).
-  git --no-replace-objects -c log.diffMerges=separate -c diff.relative=false log --stdin -p -m --root \
-      -U0 --text --no-ext-diff --no-textconv --no-color --no-show-signature --format='commit %H' \
-      < "$TMP/revs" 2> "$TMP/err" \
-    | tr '\000' ' ' \
-    | awk -v ctx="$TMP/ctx" '/^commit [0-9a-f]+$/ { print n + 1 "\t" $2 > ctx; next } /^\+/ { n++; print substr($0, 2) }' \
-    | grep -a -n -iEf "$TMP/pats" > "$TMP/hits"
-  local st=("${PIPESTATUS[@]}")
-  if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ] || [ "${st[2]}" -ne 0 ] || [ "${st[3]}" -gt 1 ]; then
-    echo "leak_scan: could not read the commits this push sends: $(head -3 "$TMP/err")"; exit 2
-  fi
-  [ -s "$TMP/hits" ] || return 0
-  # "N:text" -> "commit <sha>: text", N being the hit's line number among all the added lines.
-  awk -v ctx="$TMP/ctx" 'BEGIN { while ((getline l < ctx) > 0) { split(l, a, "\t"); k++; s[k] = a[1]; c[k] = a[2] } }
-    { i = index($0, ":"); n = substr($0, 1, i - 1) + 0; j = k; while (j > 1 && s[j] > n) j--
-      print "commit " substr(c[j], 1, 12) ": " substr($0, i + 1) }' "$TMP/hits"
-  FAIL=1; echo "  ^ known client term/figure in a commit this push sends (history, not the files on disk)."
+  local mark='/^commit [0-9a-f]+$/ { print n + 1 "\t" $2 > ctx; next }'
+  log_grep "" "$mark /^\\+/ { n++; print substr(\$0, 2) }" -p -U0 --text
+  log_grep "file name " "$mark length(\$0) { n++; print }" --name-only --no-renames --diff-filter=A
+  [ "$PUSH_HIT" -eq 1 ] || return 0
+  echo "  ^ known client term/figure in a commit this push sends (history, not the files on disk)."
   echo "    Rewrite those commits before pushing, or run the full audit (no --gate) to see every hit."
+  if [ "$missing" -gt 0 ]; then
+    echo "    The destination has $missing tip(s) this clone does not, so history it may already hold"
+    echo "    was scanned too. If these hits are already on the remote, run git fetch and push again."
+  fi
 }
 
 if [ "$GATE" -eq 1 ]; then

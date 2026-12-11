@@ -350,6 +350,12 @@ if [ ! -f "$S" ]; then
   exit 1
 fi
 
+# A scanner older than 1.3.2 ignores --push, so the history scan would be skipped without a word.
+if ! grep -q -e '--push)' "$S"; then
+  echo "pre-push BLOCKED: $S is older than skill-anonymizer 1.3.2 and cannot scan the history a push sends - update it"
+  exit 1
+fi
+
 # --push "$2": the URL, not the remote name - a remote's push URL can differ from the URL
 # `git ls-remote <name>` reads.
 printf '%s\n' "$input" | bash "$S" "$(git rev-parse --show-toplevel)" --gate --push "$2" \
@@ -364,12 +370,16 @@ esac
 `--gate` scans the files on disk, except ignored files whose path is in no commit, so dependency,
 cache and build folders (`node_modules`, `.venv`, `dist`) cannot block a clean push. Data that was
 committed and then ignored is still scanned. `--push` adds the history the push sends: every line
-added by a commit that the destination does not already have, including commits reachable only
-from a pushed tag. What the destination has comes from `git ls-remote` on the push URL, not from
-your remote-tracking refs, which are missing when you push by URL and stale after someone rewrote
-the remote. If the destination cannot be listed, or a pushed tag points at a blob or tree, the
-push is blocked (exit 2) rather than let through unchecked. Commit messages, author emails and
-tag names are not scanned yet; run the full audit before a first public push.
+added by a commit that the destination does not already have (UTF-16 text included), and the name
+of every file those commits add, including commits reachable only from a pushed tag. What the
+destination has comes from `git ls-remote` on the push URL, not from your remote-tracking refs,
+which are missing when you push by URL and stale after someone rewrote the remote. If the
+destination has commits your clone lacks, their history cannot be excluded, so old history it
+already holds can block the push: the message then says to `git fetch` and push again. If the
+destination cannot be listed, or a pushed tag points at a blob or tree, the push is blocked
+(exit 2) rather than let through unchecked; so is an unknown option, and the hook refuses a
+scanner older than 1.3.2. Not scanned: commit messages, author emails, tag names, and text inside
+compressed files (.xlsx, .docx, .pdf, .zip). Run the full audit before a first public push.
 Without `--gate` the hook would run the full audit on every push. A repo with no `.leakterms.txt`
 pushes with a warning; an invalid pattern in the file blocks the push.
 

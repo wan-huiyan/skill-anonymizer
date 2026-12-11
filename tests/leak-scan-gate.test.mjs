@@ -297,6 +297,7 @@ describe("leak_scan.sh --gate --push scans the history a push sends", () => {
     return d;
   }
   function commit(d, file, text) {
+    mkdirSync(dirname(join(d, file)), { recursive: true });
     writeFileSync(join(d, file), text);
     git(d, "add", file);
     git(d, "commit", "-q", "-m", `edit ${file}`);
@@ -422,6 +423,78 @@ describe("leak_scan.sh --gate --push scans the history a push sends", () => {
       GIT_CONFIG_KEY_2: "diff.hide.textconv", GIT_CONFIG_VALUE_2: "true",
     };
     assertBlocked(pushWith(env, d, o, "main"), o, "refs/heads/main");
+  });
+
+  it("blocks a client term in a file name: a rename, an empty file, a non-ASCII name", () => {
+    // None of these prints a "+" line with the name: a pure rename shows "rename to", an empty
+    // file shows no hunk, and git quotes non-ASCII bytes as \303\251 unless told not to.
+    const cases = [
+      ["rename", (d) => { commit(d, "notes.md", "plan\n"); git(d, "mv", "notes.md", `${TERM}-pricing.md`); git(d, "commit", "-q", "-m", "mv"); }],
+      ["empty", (d) => { commit(d, `clients/${TERM}/.gitkeep`, ""); }],
+      ["non-ascii", (d) => { commit(d, "clients/société-acme/plan.md", "plan\n"); }],
+    ];
+    for (const [name, change] of cases) {
+      const o = bare(`names-${name}.git`);
+      const d = pushRepo(`names-${name}`);
+      writeFileSync(join(d, ".leakterms.txt"), `${TERM}\nsociété-acme\n`);
+      git(d, "push", "-q", "--no-verify", o, "main");
+      const before = refIn(o, "refs/heads/main");
+      change(d);
+      const r = push(d, o, "main");
+      assertBlocked(r, o, "refs/heads/main", before);
+      assert.match(r.out, /commit [0-9a-f]{12}: file name /, `${name}: reported as a file name`);
+    }
+  });
+
+  it("blocks a client term in a UTF-16 file in history", () => {
+    // Excel's "Unicode Text" export and Windows PowerShell's > write UTF-16: a NUL after each letter.
+    const o = bare("utf16.git");
+    const d = pushRepo("utf16");
+    writeFileSync(join(d, "export.txt"), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`Client: ${TERM}\r\n`, "utf16le")]));
+    git(d, "add", "export.txt");
+    git(d, "commit", "-q", "-m", "export");
+    git(d, "rm", "-q", "export.txt");
+    git(d, "commit", "-q", "-m", "remove export");
+    assertBlocked(push(d, o, "main"), o, "refs/heads/main");
+  });
+
+  it("says to fetch when the remote has commits this clone lacks", () => {
+    // A teammate pushed since the last fetch: their tip cannot be excluded, so old history the
+    // remote already holds is scanned and blocks. The message must name the way out.
+    const o = bare("stale.git");
+    const d = pushRepo("stale");
+    commit(d, "notes.md", `${TERM}\n`);
+    commit(d, "notes.md", "redacted\n");
+    git(d, "remote", "add", "origin", o);
+    git(d, "push", "-q", "--no-verify", "origin", "main");
+    const mate = join(work, "stale-mate");
+    git(work, "clone", "-q", o, mate);
+    commit(mate, "mate.md", "teammate work\n");
+    git(mate, "push", "-q", "--no-verify", "origin", "main");
+    git(d, "checkout", "-q", "-b", "feature");
+    commit(d, "feature.md", "clean work\n");
+    const r = push(d, "origin", "feature");
+    assertBlocked(r, o, "refs/heads/feature");
+    assert.match(r.out, /run git fetch and push again/);
+    git(d, "fetch", "-q", "origin");
+    assert.equal(push(d, "origin", "feature").code, 0, "after a fetch the old history is excluded");
+  });
+
+  it("the SKILL.md hook blocks a scanner too old to scan history", () => {
+    const old = join(work, "old-plugin");
+    mkdirSync(join(old, "scripts"), { recursive: true });
+    writeFileSync(join(old, "scripts/leak_scan.sh"), "#!/bin/bash\n# a 1.3.1-style scanner: unknown flags are skipped\nexit 0\n");
+    const o = bare("old.git");
+    const d = pushRepo("old");
+    const r = pushWith({ CLAUDE_PLUGIN_ROOT: old }, d, o, "main");
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /older than skill-anonymizer 1\.3\.2/);
+  });
+
+  it("stops with exit 2 on an unknown option, so a mistyped --push is not skipped quietly", () => {
+    const d = repo("typo");
+    const r = run(terms, d, ["--gate", "--psuh", join(work, "x.git")], { input: "" });
+    assert.equal(r.code, 2, r.out);
   });
 
   it("blocks a tag that points at a blob, which git log would read as empty", () => {
