@@ -16,8 +16,8 @@ description: |
   git history + tags + stale branches + GitHub release source-archives — and can be wired as a
   pre-push hook so a leak is blocked before it leaves the machine.
 author: Claude Code
-version: 1.3.0
-date: 2026-06-17
+version: 1.3.1
+date: 2026-12-11
 ---
 
 # Skill Anonymizer
@@ -347,9 +347,16 @@ if [ ! -f "$S" ]; then
   exit 1
 fi
 
-bash "$S" . -t .leakterms.txt -n "$(cat .leakfigs 2>/dev/null)" \
+bash "$S" "$(git rev-parse --show-toplevel)" --gate -t .leakterms.txt -n "$(cat .leakfigs 2>/dev/null)" \
   || { echo "pre-push BLOCKED: candidate client-data leak (see above)."; exit 1; }
 ```
+
+`--gate` scans the files on disk, except ignored files whose path is in no commit, so dependency,
+cache and build folders (`node_modules`, `.venv`, `dist`) cannot block a clean push. Data that was
+committed and then ignored is still scanned. It does not read unpushed history: a term that exists
+only in a commit, not on disk, gets through (run the full audit before a first public push).
+Without `--gate` the hook would run the full audit on every push. A repo with no `.leakterms.txt`
+pushes with a warning; an invalid pattern in the file blocks the push.
 
 Keep `.leakterms.txt` / `.leakfigs` out of the repo (add to a global gitignore). This catches the
 **enumerable** identifiers automatically; the open-vocabulary semantic name-scan (Step 1) still needs
