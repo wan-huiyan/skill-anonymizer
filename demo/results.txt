@@ -1,0 +1,13 @@
+$ python3 demo/planted_leak_demo.py
+gitleaks 8.30.1, default rules. All data is invented; GitHub is played by saved responses.
+
+planted                                     leak_scan.sh  gitleaks
+client name in README                       found         missed
+currency in a format string                 found         missed
+listed figure as a bare number              found         missed
+client name joined by underscores           found         missed
+client name only in a tagged old commit     found         missed
+client name in an old revision of an issue  found         not read
+client name in release notes                found         not read
+a project name nobody listed                missed        missed
+an access key                               missed        found

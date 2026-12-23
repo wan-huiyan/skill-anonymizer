@@ -4,8 +4,8 @@
 # Catches the evasions a naive `grep £[0-9] SKILL.md` misses (real S2026-06-17 incident):
 #   1. WHOLE repo — README, docs/, references/, code templates — not just SKILL.md
 #   2. currency in FORMAT STRINGS (£{...}, £%{...}, £' + x) that a `£[0-9]` regex skips
-#   3. RAW INTEGERS equal to known client figures with the symbol stripped (e.g. 175000),
-#      separator-tolerant so "250,000" and "250000" both match
+#   3. RAW INTEGERS equal to known client figures with the symbol stripped (e.g. 123456),
+#      separator-tolerant so "123,456" and "123456" both match
 #   4. git HISTORY across ALL commits + reachable refs (tags / stale branches)
 #   5. GitHub releases — their source archives are built from the tagged commit
 #   6. with --remote: the text on GitHub (issues, pull requests, comments, releases) and the old
@@ -17,7 +17,7 @@
 # NAMES you didn't think to list. Always pair this with the SEMANTIC scan in SKILL Step 1.
 #
 # Usage:
-#   leak_scan.sh [repo_dir] [--gate [--push <url>]] -t terms.txt [-n "250000 175000 90000"] [--remote owner/repo]
+#   leak_scan.sh [repo_dir] [--gate [--push <url>]] -t terms.txt [-n "123456 98765 5000"] [--remote owner/repo]
 #     --gate   low-false-positive mode for an AUTOMATIC pre-push hook: checks ONLY the
 #              enumerable signals (known terms + known figures), skips the noisy bare-currency
 #              and history/refs sections. Quiet on pass. (Legit illustrative £ won't trip it.)
@@ -118,7 +118,7 @@ if [ -s "$TMP/terms" ]; then
   TERMS="$TMP/widened"
 fi
 
-# Build a separator-tolerant alternation from the -n figures: "250000" also matches "250,000".
+# Build a separator-tolerant alternation from the -n figures: "123456" also matches "123,456".
 fig_pat() {
   local out="" n p
   for n in $NUMS; do
@@ -314,6 +314,7 @@ if git rev-parse --git-dir >/dev/null 2>&1 && [ -n "$TERMS" ]; then
   fi
   hits=$(grep -c '' "$TMP/history")
   if [ "${hits:-0}" -gt 0 ]; then
+    head -20 "$TMP/history" | cut -c1-200; [ "$hits" -le 20 ] || echo "  ... first 20 shown"
     FAIL=1; echo "  ^ $hits hit(s) in git HISTORY — current-file edits are NOT enough."
     echo "    Remediate: orphan-rewrite (clean single root) OR git-filter-repo --replace-text, then force-push."
   else echo "  history clean for known terms"; fi

@@ -154,3 +154,14 @@ describe("leak_scan.sh history read", () => {
     assert.doesNotMatch(r.out, /history clean/);
   });
 });
+
+describe("planted-leak demo", () => {
+  it("still finds and misses what demo/results.txt says", () => {
+    const rows = (text) => text.split("\n").map((l) => l.match(/^(.{44})(found|missed)\b/)).filter(Boolean).map((m) => `${m[1].trim()}: ${m[2]}`);
+    const run = spawnSync("python3", [join(ROOT, "demo/planted_leak_demo.py")], { encoding: "utf8", timeout: 60_000 });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    const recorded = rows(readFileSync(join(ROOT, "demo/results.txt"), "utf8"));
+    assert.equal(recorded.length, 9);
+    assert.deepEqual(rows(run.stdout), recorded);
+  });
+});

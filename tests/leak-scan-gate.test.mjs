@@ -15,7 +15,7 @@ const SCANNER = process.env.LEAK_SCANNER
   ? resolve(process.env.LEAK_SCANNER)
   : join(ROOT, "plugins/skill-anonymizer/scripts/leak_scan.sh");
 const TERM = "acmeclientco";
-const FIG = "250000";
+const FIG = "123456";
 
 let work, terms;
 
@@ -86,7 +86,7 @@ describe("leak_scan.sh --gate scans only what git could push", () => {
 
   it("blocks a client figure, separator-tolerant, in a tracked file", () => {
     const d = repo("figure");
-    writeFileSync(join(d, "mock.js"), "const budget = 250,000;\n");
+    writeFileSync(join(d, "mock.js"), "const budget = 123,456;\n");
     git(d, "add", "mock.js");
     git(d, "commit", "-q", "-m", "mock");
     assert.equal(scan(d, "--gate").code, 1);
