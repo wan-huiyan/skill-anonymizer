@@ -1,0 +1,179 @@
+{
+ "rest": {
+  "repos/example-owner/demo": {
+   "description": "A demo",
+   "homepage": "",
+   "topics": []
+  },
+  "repos/example-owner/demo/issues?state=all&per_page=100&page=1": [
+   {
+    "id": 1,
+    "node_id": "I_edited",
+    "body": "Now clean.",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-02-02T00:00:00Z",
+    "html_url": "https://github.com/example-owner/demo/issues/1",
+    "number": 1,
+    "title": "Report"
+   },
+   {
+    "id": 2,
+    "node_id": "I_untouched",
+    "body": "Nothing here.",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "html_url": "https://github.com/example-owner/demo/issues/2",
+    "number": 2,
+    "title": "Question"
+   }
+  ],
+  "repos/example-owner/demo/issues/comments?per_page=100&page=1": [
+   {
+    "id": 11,
+    "node_id": "IC_1",
+    "body": "A comment from the quillfeather_review.",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "html_url": "https://github.com/example-owner/demo/issues/11"
+   }
+  ],
+  "repos/example-owner/demo/pulls/comments?per_page=100&page=1": [
+   {
+    "id": 21,
+    "node_id": "PRRC_1",
+    "body": "Looks fine now.",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-02-02T00:00:00Z",
+    "html_url": "https://github.com/example-owner/demo/issues/21"
+   }
+  ],
+  "repos/example-owner/demo/comments?per_page=100&page=1": [],
+  "repos/example-owner/demo/releases?per_page=100&page=1": [
+   {
+    "id": 31,
+    "tag_name": "v1.0.0",
+    "name": "First",
+    "body": "For Quillfeather Books.",
+    "assets": [],
+    "html_url": "https://github.com/example-owner/demo/releases/tag/v1.0.0"
+   }
+  ],
+  "repos/example-owner/demo/issues/events?per_page=100&page=1": [
+   {
+    "event": "renamed",
+    "rename": {
+     "from": "Quillfeather report",
+     "to": "Report"
+    },
+    "issue": {
+     "number": 1,
+     "html_url": "https://github.com/example-owner/demo/issues/1"
+    }
+   }
+  ],
+  "repos/example-owner/demo/pulls?state=all&per_page=100&page=1": [
+   {
+    "number": 3,
+    "head": {
+     "ref": "fix/quillfeather-banner"
+    },
+    "html_url": "https://github.com/example-owner/demo/pull/3"
+   }
+  ],
+  "repos/example-owner/demo/pulls/3/reviews?per_page=100&page=1": [
+   {
+    "id": 41,
+    "node_id": "PRR_1",
+    "body": "Approved.",
+    "html_url": "https://github.com/example-owner/demo/pull/3"
+   }
+  ],
+  "repos/example-owner/demo/branches?per_page=100&page=1": [
+   {
+    "name": "main"
+   }
+  ],
+  "repos/example-owner/demo/tags?per_page=100&page=1": [
+   {
+    "name": "v1.0.0"
+   }
+  ]
+ },
+ "graphql": {
+  "I_edited": {
+   "data": {
+    "node": {
+     "userContentEdits": {
+      "pageInfo": {
+       "hasNextPage": true,
+       "endCursor": "c2"
+      },
+      "nodes": [
+       {
+        "editedAt": "2026-02-02T00:00:00Z",
+        "deletedAt": null,
+        "diff": "Now clean."
+       }
+      ]
+     }
+    }
+   }
+  },
+  "I_edited|c2": {
+   "data": {
+    "node": {
+     "userContentEdits": {
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      },
+      "nodes": [
+       {
+        "editedAt": "2026-02-02T00:00:00Z",
+        "deletedAt": null,
+        "diff": "Numbers for quillfeather_causal_impact."
+       }
+      ]
+     }
+    }
+   }
+  },
+  "PRRC_1": {
+   "data": {
+    "node": {
+     "userContentEdits": {
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      },
+      "nodes": [
+       {
+        "editedAt": "2026-02-02T00:00:00Z",
+        "deletedAt": null,
+        "diff": "Looks fine now."
+       },
+       {
+        "editedAt": "2026-02-02T00:00:00Z",
+        "deletedAt": null,
+        "diff": "The old wording named Quillfeather."
+       }
+      ]
+     }
+    }
+   }
+  },
+  "PRR_1": {
+   "data": {
+    "node": {
+     "userContentEdits": {
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      },
+      "nodes": []
+     }
+    }
+   }
+  }
+ }
+}

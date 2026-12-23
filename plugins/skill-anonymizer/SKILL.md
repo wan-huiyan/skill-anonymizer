@@ -11,13 +11,14 @@ description: |
   history while preserving commit structure). A known-term grep is necessary-NOT-sufficient:
   open-vocabulary identifiers (private skill/codenames) evade it — pair it with a SEMANTIC scan,
   and verify on the LIVE full-repo artifact (every file, including ones you didn't touch).
-  Bundled `scripts/leak_scan.sh` runs the whole-repo audit — currency in FORMAT STRINGS (`£{...}`,
+  Also searches issues, pull requests, comments, releases and old edit revisions on GitHub
+  (`--remote`). Bundled `scripts/leak_scan.sh` runs the whole-repo audit — currency in FORMAT STRINGS (`£{...}`,
   `£%{...}`) that a `£[0-9]` regex misses, raw client figures as bare integers (symbol stripped),
   git history + tags + stale branches + GitHub release source-archives — and can be wired as a
   pre-push hook so a leak is blocked before it leaves the machine.
 author: Claude Code
-version: 1.3.2
-date: 2026-12-11
+version: 1.4.0
+date: 2026-12-23
 ---
 
 # Skill Anonymizer
@@ -30,6 +31,10 @@ client-specific numbers are confidential.
 
 This skill systematically finds and removes identifying information while preserving the
 skill's instructional value.
+
+**It looks for the names and figures of your work, not for keys.** Run
+[gitleaks](https://github.com/gitleaks/gitleaks) beside it for access keys and tokens:
+`gitleaks git <repo> --log-opts=--all`.
 
 ## When This Applies
 
@@ -51,19 +56,19 @@ Read the skill's SKILL.md and all files in references/. Search for these categor
 - **API keys or tokens** — even placeholder-looking ones
 
 ### Category B: Quasi-Identifiers (anonymize with relative terms)
-- **Exact currency amounts** — £297K, $1.2M, €45K
+- **Exact currency amounts** — £123K, $4.5M, €67K
   - Replace with relative terms: "a significant uplift", "~30% improvement"
   - Or use illustrative generic amounts: "e.g., $50K-200K depending on scale"
-- **Exact p-values from specific analyses** — p=0.039, p=0.114
+- **Exact p-values from specific analyses** — p=0.012, p=0.34
   - Replace with ranges: "p < 0.05", "p worsened ~3x"
-- **Exact dates from specific engagements** — "the Feb 27 - Mar 2 campaign"
+- **Exact dates from specific engagements** — "the 3-6 June campaign"
   - Replace with generic: "a 4-day campaign window"
-- **Correlation values from specific datasets** — r=0.885 for a specific metric
+- **Correlation values from specific datasets** — r=0.91 for a specific metric
   - Keep if they illustrate a general pattern; remove the variable name if identifying
 
 ### Category C: Contextual Identifiers (judge case by case)
 - **Industry-specific details** that narrow to a single company
-- **Geographic specifics** — "London-based footwear retailer" → "a retailer"
+- **Geographic specifics** — "a Leeds-based toy shop" → "a retailer"
 - **Exact team sizes, revenue ranges** that identify the client
 - **Specific product categories** if they're identifying
 
@@ -75,8 +80,8 @@ A naive `grep '£[0-9]' SKILL.md` is the audit that let a real leak ship publicl
 - **Currency in FORMAT STRINGS.** `print(f"...£{x}")`, a Plotly `hovertemplate: '£%{y}'`, or
   `'£' + n` in a JS code template — the `£` isn't followed by a digit, so `£[0-9]` skips it. Grep the
   **bare symbol** (`grep -rnI -e '£' -e '€' -e '¥'`), never `£[0-9]`.
-- **Raw integers with the symbol stripped.** You anonymize `£250,000` in the prose but a JS mockup
-  still has `effect: 175000` / `ciLow: -176000` — the headline figure as a bare integer. Hunt the
+- **Raw integers with the symbol stripped.** You anonymize `£123,456` in the prose but a JS mockup
+  still has `effect: 123456` / `ciLow: -98765` — the headline figure as a bare integer. Hunt the
   **digits of every known client figure** independently of the currency symbol.
 - **Wrong file scope.** The leak is rarely only in `SKILL.md` — it's in `README.md`, `docs/`,
   `references/`, demo HTML, and code templates. Scan the **whole repo** (and skip binary files: `-I`).
@@ -97,7 +102,7 @@ S="${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/leak_scan.sh}"
   | awk -F/ '{print $(NF-2)"\t"$0}' | sort -V -k1,1 | tail -1 | cut -f2-)"
 
 if [ -f "$S" ]; then
-  bash "$S" <repo> -t known_terms.txt -n "250000 175000 90000" --remote owner/repo
+  bash "$S" <repo> -t known_terms.txt -n "123456 98765 5000" --remote owner/repo
   # exit non-zero = candidate leaks. Still grep-class — pair with the semantic name scan below.
 else
   echo "leak_scan.sh: not found - tried \$CLAUDE_PLUGIN_ROOT/scripts/, ~/.claude/skills/skill-anonymizer/scripts/, and the plugin cache"
@@ -142,8 +147,8 @@ DIRECT IDENTIFIERS (must remove):
   SKILL.md:338 — "BrandX" (client brand name, 4 occurrences)
 
 QUASI-IDENTIFIERS (should anonymize):
-  SKILL.md:635 — "p from 0.047 to 0.096" (exact p-values from engagement)
-  SKILL.md:164 — "£64K (+36%)" (exact amount, percentage is OK to keep)
+  SKILL.md:635 — "p from 0.011 to 0.022" (exact p-values from engagement)
+  SKILL.md:164 — "£12K (+10%)" (exact amount, percentage is OK to keep)
 
 CONTEXTUAL (your call):
   SKILL.md:190 — "a mid-size retailer" (narrows the industry)
@@ -160,15 +165,15 @@ removing identifying specifics:
 **Good replacements:**
 - `"BrandX"` → `"the retailer"` or `"the client"`
 - `"acme-prod-123"` → `"your-project-id"`
-- `"£176K"` → `"a moderate uplift"` or `"~$150K (illustrative)"`
-- `"p=0.039"` → `"p < 0.05"`
-- `"the paid metric had r=0.885"` → `"the paid channel metric had high correlation (r > 0.8)"`
+- `"£123K"` → `"a moderate uplift"` or `"~$150K (illustrative)"`
+- `"p=0.012"` → `"p < 0.05"`
+- `"the paid metric had r=0.91"` → `"the paid channel metric had high correlation (r > 0.8)"`
 
 **Bad replacements (lose instructional value):**
-- `"p worsened from 0.047 to 0.096"` → `"p worsened"` (loses the magnitude)
+- `"p worsened from 0.011 to 0.022"` → `"p worsened"` (loses the magnitude)
   - Better: `"p worsened ~2x (from significant to non-significant)"`
-- `"removing a correlated covariate increased effect by 36%"` → `"removing a covariate helped"`
-  - Better: `"removing the contaminated covariate increased the effect estimate by ~30-40%"`
+- `"removing a correlated covariate increased effect by 10%"` → `"removing a covariate helped"`
+  - Better: `"removing the contaminated covariate increased the effect estimate by ~10%"`
 
 Save the replacement rules to a file for git-filter-repo:
 
@@ -176,7 +181,7 @@ Save the replacement rules to a file for git-filter-repo:
 # replacements.txt (for git-filter-repo --replace-text)
 client_brand==>the client
 project-id-12345==>your-project-id
-£176K==>a moderate uplift
+£123K==>a moderate uplift
 ```
 
 ## Step 3: Apply to Current Files
@@ -252,25 +257,32 @@ git branch -D main && git branch -m main && git push --force origin main
 Past public exposure (forks, clones, GitHub's direct-SHA cache for ~90d) cannot be undone — the
 rewrite stops *further* exposure. For highly sensitive data, also contact GitHub support to purge.
 
-## Step 4b: GitHub issues / PRs / comments — editing does NOT remove the leak
+## Step 4b: GitHub issues, pull requests and comments keep old text
 
-A leak isn't only in files and commits. If you filed a public **issue, PR, or comment** that
-contains a client name / identifier, **`gh issue edit` (or editing in the UI) does NOT purge it** —
-GitHub retains the full **edit history** behind the "edited" pencil, viewable by anyone. The
-anonymized edit only changes the *current* view.
+Editing a name out of an issue, pull request or comment changes what you see now. The old text
+stays behind the **edited** menu, readable by anyone who can see the item.
 
-For a real identifier leak in a freshly-created public issue/PR with no replies or cross-refs worth
-keeping, **delete and re-file the clean version** instead of editing:
+**Find it.** The full audit with `--remote owner/repo` reads issues, pull requests, review
+comments and reviews, comments, release notes, branch and tag names, old issue titles, and the old
+revisions of edited items. Any read that fails stops it with exit 2.
+
 ```bash
-gh issue delete <N> --yes          # removes the issue AND its edit history
-gh issue create --title "..." --body "<anonymized>" --label "..."   # re-file clean → new number
+bash "$S" . -t known_terms.txt --remote owner/repo      # $S as resolved in Step 1
 ```
-Note the renumber in your summary. If the issue already has valuable replies / inbound references,
-deletion is lossy — then edit to scrub the live body, and tell the user the edit history still holds
-the original (only GitHub support can purge it). Best of all: anonymize **before** filing anything
-public — same discipline as never committing the un-anonymized blob. (2026-06-06: filed an issue that
-named a client + their PR; editing would have left it in the pencil-history, so deleted #55 and
-re-filed clean as #56.)
+
+**Remove an old revision.** The comment's author, or anyone with write access, can do it on the
+web page: open the **edited** menu at the top of the comment, open the old version, choose
+**Delete revision** (under Options, "Delete revision from history"). There is no API for it, so it is
+done by hand, one revision at a time. Who edited and when stays visible; the text does not
+([GitHub docs](https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment)).
+Edit the current text first, then delete every older revision that holds the name.
+
+**What this does not cover.** Old issue titles stay in the timeline. A repository admin can delete
+a whole issue (`gh issue delete <N>`), which loses its replies; pull requests cannot be deleted this
+way, so ask GitHub support. The scanner cannot read earlier text of a release, and it does not read
+the wiki, discussions, gists, Actions logs or files attached to releases.
+
+Best of all, anonymize before you post anything public.
 
 ## Step 5: Post-Push Verification — on the LIVE FULL repo, not just your change set
 
@@ -290,9 +302,13 @@ In one real publish, staging was grep-clean and the change-scoped leak gate pass
 grep over the *whole* merged repo caught a private name in a `README.md` that was never part of the
 change — fixed with a follow-up PR. Verify the live artifact, every file, before declaring clean.
 
+**Do not check with `grep -w` or `\b`.** To grep, `_` is part of a word, so `grep -w acme` misses
+`acme_causal_impact`. The bundled scanner treats `_`, `-`, `.` and spaces as joins: `acme corp` in
+the terms file also finds `acme_corp` and `AcmeCorp`.
+
 **If an agent/subagent did the sanitizing, re-clone and grep YOURSELF — do not trust its self-reported
 "clean."** In the S2026-06-17 incident a sanitization subagent reported "0 residual hits" but had left
-`£{...}` format-string currency and raw `175000`/`-176000` mockup integers; an independent fresh
+`£{...}` format-string currency and raw mockup integers; an independent fresh
 re-clone (+ a digits-too grep) caught them. Run the bundled scanner on the fresh clone with the figure
 list, and confirm history is clean too:
 ```bash
@@ -307,7 +323,7 @@ S="${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/leak_scan.sh}"
 
 if [ -f "$S" ]; then
   bash "$S" /tmp/verify-clean \
-    -t known_terms.txt -n "250000 175000 90000" --remote owner/repo   # exit 0 required
+    -t known_terms.txt -n "123456 98765 5000" --remote owner/repo   # exit 0 required
 else
   echo "leak_scan.sh: not found - tried \$CLAUDE_PLUGIN_ROOT/scripts/, ~/.claude/skills/skill-anonymizer/scripts/, and the plugin cache"
   echo "The scan did NOT run — do not record this repo as verified clean."
@@ -391,5 +407,5 @@ a human/LLM pass before a *first* public publish. Enumerable-auto + semantic-onc
 
 The methodology is the asset; the specific numbers are the liability. A skill that says
 "removing a contaminated covariate improved p by ~2x" is just as instructional as one
-that says "removing the correlated covariate improved p from 0.142 to 0.060" — but only
+that says "removing the correlated covariate improved p from 0.200 to 0.100" — but only
 the first is safe to publish.
