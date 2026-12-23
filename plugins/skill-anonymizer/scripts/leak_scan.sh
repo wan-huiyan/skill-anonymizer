@@ -330,7 +330,7 @@ if [ -n "$RDIR" ]; then
   echo "  ^ a release whose tag points at a pre-scrub commit serves the leak as a .zip/.tar.gz — delete + recreate clean"
   echo "== 7. GitHub text: issues, pull requests, comments, release notes and old revisions =="
   : > "$TMP/remote-hits"
-  search_remote() { (cd "$RDIR/text" && grep -r -n -a "$@" . 2>"$TMP/err"); [ $? -le 1 ] || { echo "leak_scan: REMOTE READ FAILED - cannot search the saved text: $(head -3 "$TMP/err")"; exit 2; }; }
+  search_remote() { (cd "$RDIR/text" || exit 3; grep -r -n -a "$@" . 2>"$TMP/err"); [ $? -le 1 ] || { echo "leak_scan: REMOTE READ FAILED - cannot search the saved text: $(head -3 "$TMP/err")" >&2; exit 2; }; }
   if [ -n "$TERMS" ]; then search_remote -iEf "$TERMS" > "$TMP/r" || exit 2; cat "$TMP/r" >> "$TMP/remote-hits"; fi
   if [ -n "$NUMS" ]; then search_remote -E "(^|[^0-9])($(fig_pat))([^0-9]|\$)" > "$TMP/r" || exit 2; cat "$TMP/r" >> "$TMP/remote-hits"; fi
   search_remote -e '£' -e '€' -e '¥' > "$TMP/r" || exit 2; cat "$TMP/r" >> "$TMP/remote-hits"
