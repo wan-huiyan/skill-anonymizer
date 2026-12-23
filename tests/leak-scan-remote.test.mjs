@@ -75,6 +75,11 @@ describe("leak_scan.sh matches names joined by underscores and other separators"
     assert.equal(r.code, 1, r.out);
   });
 
+  it("keeps a named character class inside brackets as it was", () => {
+    const r = scan({ terms: "quill[[:space:]_-]x\n", dir: withFile("posix", "quill_x\n"), flags: ["--gate"] });
+    assert.equal(r.code, 1, r.out);
+  });
+
   it("finds a figure written with underscores", () => {
     const r = scan({ dir: withFile("figure", "budget = 482_913\n"), flags: ["--gate"], figures: "482913" });
     assert.equal(r.code, 1, r.out);

@@ -73,7 +73,8 @@ elif [ -n "$TERMS_FILE" ]; then
   sed $'1s/^\xef\xbb\xbf//' "$TERMS_FILE" | tr -d '\r' | sed 's/[[:space:]]*$//' | grep -v '^$' > "$TMP/terms" || true
   [ -s "$TMP/terms" ] || no_terms "terms file has no terms: $TERMS_FILE"
 fi
-# Make each term also match the joined-up forms of a name. Outside [brackets]:
+# Make each term also match the joined-up forms of a name. Plain ranges, not [[:alnum:]], so
+# older awks read it the same way (LC_ALL=C is set). Outside [brackets]:
 #   - \b, \< and \> become "start, end, or a character that is not a letter or digit", so
 #     \bacme\b finds acme_report (to grep, _ is part of the word);
 #   - a space, _ or - between two letters or digits becomes "up to three of space _ . -, or
@@ -85,7 +86,7 @@ widen_terms() {
       c = substr($0, i, 1)
       if (c == "\\" && i < n) {
         d = substr($0, i + 1, 1)
-        if (d == "b" || d == "<" || d == ">") out = out "(^|[^[:alnum:]]|$)"
+        if (d == "b" || d == "<" || d == ">") out = out "(^|[^A-Za-z0-9]|$)"
         else out = out c d
         i++
       } else if (c == "[") {                      # copy a bracket expression untouched
@@ -93,14 +94,14 @@ widen_terms() {
         if (substr($0, j, 1) == "^") j++
         if (substr($0, j, 1) == "]") j++
         while (j <= n && substr($0, j, 1) != "]") {
-          if (substr($0, j, 2) ~ /^\[[:.=]/) { k = index(substr($0, j + 2), "]"); j += k + 1 }
+          if (substr($0, j, 1) == "[" && index(":.=", substr($0, j + 1, 1))) { k = index(substr($0, j + 2), "]"); j += k + 1 }
           j++
         }
         out = out substr($0, i, j - i + 1); i = j
       } else if (c ~ /[ _-]/) {
         j = i
         while (j <= n && substr($0, j, 1) ~ /[ _-]/) j++
-        if (i > 1 && substr($0, i - 1, 1) ~ /[[:alnum:]]/ && substr($0, j, 1) ~ /[[:alnum:]]/) out = out "[ _.-]{0,3}"
+        if (i > 1 && substr($0, i - 1, 1) ~ /[A-Za-z0-9]/ && substr($0, j, 1) ~ /[A-Za-z0-9]/) out = out "[ _.-]{0,3}"
         else out = out substr($0, i, j - i)
         i = j - 1
       } else out = out c
