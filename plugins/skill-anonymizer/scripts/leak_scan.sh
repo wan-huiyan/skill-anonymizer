@@ -6,7 +6,7 @@
 #   2. currency in FORMAT STRINGS (£{...}, £%{...}, £' + x) that a `£[0-9]` regex skips
 #   3. RAW INTEGERS equal to known client figures with the symbol stripped (e.g. 123456),
 #      separator-tolerant so "123,456" and "123456" both match
-#   4. git HISTORY across ALL commits + reachable refs (tags / stale branches)
+#   4. git HISTORY across ALL commits, with their messages and authors + reachable refs
 #   5. GitHub releases — their source archives are built from the tagged commit
 #   6. with --remote: the text on GitHub (issues, pull requests, comments, releases) and the old
 #      revisions of edited items, which stay readable after an edit
@@ -78,9 +78,13 @@ fi
 #   - \b, \< and \> become "start, end, or a character that is not a letter or digit", so
 #     \bacme\b finds acme_report (to grep, _ is part of the word);
 #   - a space, _ or - between two letters or digits becomes "up to three of space _ . -, or
-#     nothing", so "acme corp" finds acme_corp, acme-corp and AcmeCorp.
+#     nothing", so "acme corp" finds acme_corp, acme-corp and AcmeCorp. A byte outside ASCII
+#     counts as a letter here, so "café nero" finds café_nero.
+# The caller searches for the terms as written too. The replacement for \b takes a character, so on
+# its own it would lose what the original finds: \bacme\b \bcorp\b no longer matched "acme corp".
 widen_terms() {
-  awk '{
+  awk 'function letter(ch) { return ch != "" && ch !~ /[ -\/:-@[-`{-~]/ }
+  {
     n = length($0); out = ""
     for (i = 1; i <= n; i++) {
       c = substr($0, i, 1)
@@ -101,7 +105,7 @@ widen_terms() {
       } else if (c ~ /[ _-]/) {
         j = i
         while (j <= n && substr($0, j, 1) ~ /[ _-]/) j++
-        if (i > 1 && substr($0, i - 1, 1) ~ /[A-Za-z0-9]/ && substr($0, j, 1) ~ /[A-Za-z0-9]/) out = out "[ _.-]{0,3}"
+        if (i > 1 && letter(substr($0, i - 1, 1)) && letter(substr($0, j, 1))) out = out "[ _.-]{0,3}"
         else out = out substr($0, i, j - i)
         i = j - 1
       } else out = out c
@@ -113,7 +117,7 @@ if [ -s "$TMP/terms" ]; then
   # One invalid pattern makes grep exit 2 with no output, which would read as clean for EVERY term.
   grep -iEf "$TMP/terms" /dev/null 2>"$TMP/err"
   [ $? -eq 2 ] && { echo "leak_scan: invalid pattern in terms file: $(cat "$TMP/err")"; exit 2; }
-  widen_terms < "$TMP/terms" > "$TMP/widened"
+  { cat "$TMP/terms"; widen_terms < "$TMP/terms"; } > "$TMP/widened"
   grep -iEf "$TMP/widened" /dev/null 2>"$TMP/err"
   [ $? -eq 2 ] && { echo "leak_scan: invalid pattern in terms file: $(cat "$TMP/err")"; exit 2; }
   TERMS="$TMP/widened"
@@ -298,7 +302,7 @@ if [ -n "$hits" ]; then
 fi
 echo "== 2. known client terms (whole repo, case-insensitive) =="; scan_terms
 echo "== 3. raw client figures as bare integers (currency symbol stripped, separator-tolerant) =="; scan_figs
-echo "== 4. git HISTORY — known terms across ALL commits =="
+echo "== 4. git HISTORY — known terms across ALL commits and their messages =="
 if git rev-parse --git-dir >/dev/null 2>&1 && [ -n "$TERMS" ]; then
   # A search that fails must not read as "history clean". git grep exits 1 for no match; anything
   # above that is an error. Commits go in batches so a long history fits on the command line.
@@ -312,6 +316,13 @@ if git rev-parse --git-dir >/dev/null 2>&1 && [ -n "$TERMS" ]; then
     # git grep also exits 1 when it could not read an object; only the message says so.
     ! grep -qE '^(error|fatal):' "$TMP/err" \
       || { echo "leak_scan: could not search git history: $(head -3 "$TMP/err")"; exit 2; }
+    # Commit messages, authors and committers are public too, and git grep does not read them.
+    git log --all --no-show-signature --no-color --format='commit %H%n%an <%ae>%n%cn <%ce>%n%B' \
+      > "$TMP/messages" 2> "$TMP/err" \
+      || { echo "leak_scan: could not read commit messages: $(head -3 "$TMP/err")"; exit 2; }
+    awk '/^commit [0-9a-f]+$/ { sha = substr($2, 1, 12); next } { print sha " commit message or author: " $0 }' \
+      "$TMP/messages" > "$TMP/labelled"
+    grep -a -iEf "$TERMS" "$TMP/labelled" >> "$TMP/history"
   fi
   hits=$(grep -c '' "$TMP/history")
   if [ "${hits:-0}" -gt 0 ]; then

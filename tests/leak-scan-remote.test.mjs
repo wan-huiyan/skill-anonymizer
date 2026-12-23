@@ -65,6 +65,21 @@ describe("leak_scan.sh matches names joined by underscores and other separators"
     });
   }
 
+  for (const [terms, text] of [
+    ["\\bacme\\b \\bcorp\\b\n", "we met Acme Corp today\n"],
+    ["\\bacme\\b.corp\n", "acme.corp\n"],
+  ]) {
+    it(`does not lose what a term found as written: ${JSON.stringify(terms.trim())}`, () => {
+      const r = scan({ terms, dir: withFile(`w${Math.random().toString(36).slice(2)}`, text), flags: ["--gate"] });
+      assert.equal(r.code, 1, r.out);
+    });
+  }
+
+  it("joins up a name with an accented letter", () => {
+    const r = scan({ terms: "café nero\n", dir: withFile("accent", "the café_nero file\n"), flags: ["--gate"] });
+    assert.equal(r.code, 1, r.out);
+  });
+
   it("still keeps a \\b term out of longer words", () => {
     const r = scan({ terms: "\\bacme\\b\n", dir: withFile("longer", "the macmeter and acmeist\n"), flags: ["--gate"] });
     assert.equal(r.code, 0, r.out);
@@ -146,6 +161,20 @@ describe("leak_scan.sh --remote reads GitHub text, not just files", () => {
 });
 
 describe("leak_scan.sh history read", () => {
+  it("finds a term in a commit message or an author's email", () => {
+    for (const [name, message, email] of [["msg", "tidy the quillfeather files", "t@example.com"],
+                                          ["author", "tidy", "t@quillfeather.example"]]) {
+      const dir = withFile(`history-${name}`, "fine\n");
+      const git = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", `user.email=${email}`, ...a], { cwd: dir, encoding: "utf8" });
+      git("init", "-q");
+      git("add", ".");
+      git("commit", "-q", "--no-verify", "-m", message);
+      const r = scan({ dir });
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /commit message or author: .*quillfeather/);
+    }
+  });
+
   it("fails (exit 2) rather than calling history clean when git cannot search it", () => {
     const dir = withFile("broken-history", "fine\n");
     const git = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { cwd: dir, encoding: "utf8" });
