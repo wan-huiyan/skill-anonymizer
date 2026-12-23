@@ -131,7 +131,7 @@ bash "$S" path/to/repo -t terms.txt -n "123456 98765" --remote owner/repo
 
 ## Related Skills
 
-- [data-provenance-verifier](https://github.com/wan-huiyan/data-provenance-verifier) — Verify data files are genuine before publishing
+- [observational-analysis-rigor](https://github.com/wan-huiyan/observational-analysis-rigor) — Its data file check compares shipped data files with their source
 - [publish-skill](https://github.com/wan-huiyan/publish-skill) — Publish skills to GitHub and check the install lines
 
 ## Version History
