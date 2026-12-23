@@ -329,6 +329,7 @@ if git rev-parse --git-dir >/dev/null 2>&1 && [ -n "$TERMS" ]; then
     head -20 "$TMP/history" | cut -c1-200; [ "$hits" -le 20 ] || echo "  ... first 20 shown"
     FAIL=1; echo "  ^ $hits hit(s) in git HISTORY — current-file edits are NOT enough."
     echo "    Remediate: orphan-rewrite (clean single root) OR git-filter-repo --replace-text, then force-push."
+    echo "    git-filter-repo needs --replace-message for commit messages and --mailmap for authors."
   else echo "  history clean for known terms"; fi
 else echo "  (not a git repo, or no -t terms file — skipping history scan)"; fi
 echo "== 5. reachable refs that retain old commits (branches + tags) =="

@@ -24,6 +24,11 @@ FIGURE = "482913"
 TERMS = "quillfeather books\n\\bquillfeather\\b\n"
 
 
+# A git hook sets GIT_DIR. With it, the commits below would go into the caller's repo.
+for name in [n for n in os.environ if n.startswith("GIT_")]:
+    del os.environ[name]
+
+
 def git(repo, *args):
     subprocess.run(["git", "-c", "user.name=demo", "-c", "user.email=demo@example.com", "-c", "commit.gpgsign=false",
                     "-c", "core.hooksPath=/dev/null", "-c", "init.templateDir=", *args],

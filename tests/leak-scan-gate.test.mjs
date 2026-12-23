@@ -8,6 +8,9 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// A git hook sets GIT_DIR. With it, the commits these tests make would go into the caller's repo.
+for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // LEAK_SCANNER: run this suite against another copy of the scanner, e.g. an old release, to
 // confirm a new test fails on it. The copy must sit in a scripts/ folder (the plugin layout).

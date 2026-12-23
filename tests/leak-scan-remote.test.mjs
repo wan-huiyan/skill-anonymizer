@@ -14,6 +14,9 @@ const SCANNER = process.env.LEAK_SCANNER
   : join(ROOT, "plugins/skill-anonymizer/scripts/leak_scan.sh");
 const SAVED = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/remote.json"), "utf-8"));
 
+// A git hook sets GIT_DIR. With it, the commits these tests make would go into the caller's repo.
+for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
+
 let work, clean;
 before(() => {
   work = mkdtempSync(join(tmpdir(), "leak-remote-"));
@@ -190,6 +193,18 @@ describe("leak_scan.sh history read", () => {
 });
 
 describe("planted-leak demo", () => {
+  it("does not commit into the caller's repo when git variables are set, as they are in a git hook", () => {
+    const own = withFile("callers-repo", "mine\n");
+    const git = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { cwd: own, encoding: "utf8" });
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-q", "--no-verify", "-m", "one");
+    spawnSync("python3", [join(ROOT, "demo/planted_leak_demo.py")], {
+      encoding: "utf8", timeout: 60_000, env: { ...process.env, GIT_DIR: join(own, ".git") },
+    });
+    assert.equal(git("rev-list", "--all", "--count").stdout.trim(), "1");
+  });
+
   it("still finds and misses what demo/results.txt says", () => {
     const rows = (text) => text.split("\n").map((l) => l.match(/^(.{44})(found|missed)\b/)).filter(Boolean).map((m) => `${m[1].trim()}: ${m[2]}`);
     const run = spawnSync("python3", [join(ROOT, "demo/planted_leak_demo.py")], { encoding: "utf8", timeout: 60_000 });
