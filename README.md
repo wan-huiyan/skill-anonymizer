@@ -29,6 +29,10 @@ python3 demo/planted_leak_demo.py
 
 The two misses matter. The scanner only finds names and figures you list, so a name you did not think of gets through: the skill asks Claude to read every file for those. It does not look for keys, so **run gitleaks beside it**. gitleaks looks for keys and tokens rather than names, so its misses above are expected. The GitHub rows use saved, invented responses.
 
+### Beside just asking Claude
+
+Two fresh agents checked the same repo, one with this skill and one with a plain request. The skill found 7 of the 7 leaks planted in the repo and the plain request 6; the one it missed was the least serious, a pound sign with no figure. One run each, so take it as a tie. What the skill adds is the scanner, which does the same check on every push. [Prompts, replies and scores](demo/beside-plain-claude/).
+
 ## Quick Start
 
 ```
