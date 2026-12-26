@@ -1,7 +1,18 @@
-# Skill Anonymizer
-[![GitHub release](https://img.shields.io/github/v/release/wan-huiyan/skill-anonymizer)](https://github.com/wan-huiyan/skill-anonymizer/releases) [![Claude Code](https://img.shields.io/badge/Claude_Code-skill-orange)](https://claude.com/claude-code) [![license](https://img.shields.io/github/license/wan-huiyan/skill-anonymizer)](LICENSE) [![last commit](https://img.shields.io/github/last-commit/wan-huiyan/skill-anonymizer)](https://github.com/wan-huiyan/skill-anonymizer/commits)
+<h1 align="center"><img src="docs/readme/banner.svg" width="100%" alt="Skill Anonymizer"/></h1>
 
-Before you publish work done for a client, it looks for their name, figures and project details in files, git history, tags, releases, and GitHub issues and pull requests. It is for consultants and agency staff who publish skills or repos that grew out of client work.
+<p align="center">
+  <img src="docs/readme/how-it-works.svg" width="720" alt="A small film. A ghost is about to share a parcel called my-skill with everyone, then stops: wait, is the client, Quillfeather Books, still in there? With a magnifier it checks a README, an SQL file, an old commit and the release notes, and finds the name in all four. It misses an access key, so gitleaks looks for keys, and a name nobody listed, Project Marmalade, so Claude reads for names. Last, Quillfeather Books becomes the client, a figure becomes a moderate uplift, and the parcel goes out."/>
+  <br/><sub>A drawn story with an invented client. The four finds and the two misses are from <a href="#what-it-finds-and-what-it-misses">the test below</a>.</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/wan-huiyan/skill-anonymizer/releases"><img src="https://img.shields.io/github/v/release/wan-huiyan/skill-anonymizer" alt="GitHub release"/></a>
+  <a href="https://claude.com/claude-code"><img src="https://img.shields.io/badge/Claude_Code-skill-orange" alt="Claude Code skill"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/wan-huiyan/skill-anonymizer" alt="license"/></a>
+  <a href="https://github.com/wan-huiyan/skill-anonymizer/commits"><img src="https://img.shields.io/github/last-commit/wan-huiyan/skill-anonymizer" alt="last commit"/></a>
+</p>
+
+> **Before you publish work done for a client, it looks for their name, figures and project details in files, git history, tags, releases, and GitHub issues and pull requests.** It is for consultants and agency staff who publish skills or repos that grew out of client work.
 
 ## What it finds and what it misses
 
@@ -27,13 +38,17 @@ an access key                               missed        found
 python3 demo/planted_leak_demo.py
 ```
 
-The two misses matter. The scanner only finds names and figures you list, so a name you did not think of gets through: the skill asks Claude to read every file for those. It does not look for keys, so **run gitleaks beside it**. gitleaks looks for keys and tokens rather than names, so its misses above are expected. The GitHub rows use saved, invented responses.
+The two misses matter. The scanner only finds names and figures you list, and £, € and ¥ signs, so a name you did not think of gets through: the skill asks Claude to read every file for those. It does not look for keys, so **run gitleaks beside it**. gitleaks looks for keys and tokens rather than names, so its misses above are expected. The GitHub rows use saved, invented responses.
 
 ### Beside just asking Claude
 
-Two fresh agents checked the same repo, one with this skill and one with a plain request. The skill found 7 of the 7 leaks planted in the repo and the plain request 6; the one it missed was the least serious, a pound sign with no figure. One run each, so take it as a tie. What the skill adds is the scanner, which does the same check on every push. [Prompts, replies and scores](demo/beside-plain-claude/).
+Two fresh agents checked the same repo, one with this skill and one with a plain request. The skill found 7 of the 7 leaks planted in the repo and the plain request 6; the one it missed was the least serious, a pound sign with no figure. One run each, so take it as a tie. What the skill adds is the scanner. Once you set it up as a [pre-push hook](plugins/skill-anonymizer/SKILL.md#strongest-guarantee-gate-it-dont-just-remember-it), every push is checked for the names and figures you listed. [Prompts, replies and scores](demo/beside-plain-claude/).
+
+<img src="docs/readme/washing-line.svg" width="100%" alt=""/>
 
 ## Quick Start
+
+What you say and the kind of report you get. The names, figures and totals are made up.
 
 ```
 You: "I want to publish my campaign-analysis skill. Check it for client data first."
@@ -80,6 +95,8 @@ mkdir -p .cursor/rules
 npx skills add wan-huiyan/skill-anonymizer --global
 ```
 
+<img src="docs/readme/washing-line.svg" width="100%" alt=""/>
+
 ## Run the scanner by itself
 
 ```bash
@@ -93,7 +110,7 @@ bash "$S" path/to/repo -t terms.txt -n "123456 98765" --remote owner/repo
 
 | Step | What it does |
 |------|-------------|
-| **1. Scan** | The scanner searches for listed names and figures; Claude reads the files for ones you did not list |
+| **1. Scan** | The scanner searches for listed names and figures, and for £, € and ¥; Claude reads the files for ones you did not list |
 | **2. Rules** | Makes a replacement mapping that keeps the instructional value |
 | **3. Apply** | Changes current files and reviews the diff with you |
 | **4. History** | Rewrites git history with `git-filter-repo`, then clears branches, tags and releases |
@@ -104,7 +121,8 @@ bash "$S" path/to/repo -t terms.txt -n "123456 98765" --remote owner/repo
 
 **Category A — Direct Identifiers** (always remove):
 - Company/brand names, GCP/AWS project IDs, dataset paths
-- Email addresses, domain names, API keys
+- Email addresses, domain names
+- API keys, if Claude sees one while reading. The scanner does not look for them, so run gitleaks too
 
 **Category B — Quasi-Identifiers** (anonymize with relative terms):
 - Exact currency amounts (£123K -> "a moderate uplift")
@@ -115,9 +133,11 @@ bash "$S" path/to/repo -t terms.txt -n "123456 98765" --remote owner/repo
 - Industry-specific details that narrow to a single company
 - Geographic specifics, team sizes, revenue ranges
 
+<img src="docs/readme/washing-line.svg" width="100%" alt=""/>
+
 ## Limitations
 
-- Listed names and figures only. Matching covers `acme_corp`, `acme-corp` and `AcmeCorp` for the term `acme corp`; it does not cover abbreviations, translations or misspellings.
+- Listed names and figures only, plus £, € and ¥ signs in the full scan (the pre-push hook skips those signs). Matching covers `acme_corp`, `acme-corp` and `AcmeCorp` for the term `acme corp`; it does not cover abbreviations, translations or misspellings.
 - Not read: binary files, text inside compressed files (.xlsx, .docx, .pdf, .zip), the wiki, discussions, gists, Actions logs, files attached to releases, commits reachable only from a pull request, and earlier text of a release.
 - The GitHub reading was tested against saved responses. The REST reads were also run against a real repo; the GraphQL revision query was not.
 - Industry details that point at one company need a person to judge them.
@@ -133,12 +153,17 @@ bash "$S" path/to/repo -t terms.txt -n "123456 98765" --remote owner/repo
 
 `npm test`. The demo and the `--remote` tests use a stand-in `gh`, so nothing is sent to GitHub.
 
+<img src="docs/readme/washing-line.svg" width="100%" alt=""/>
+
 ## Related Skills
 
 - [observational-analysis-rigor](https://github.com/wan-huiyan/observational-analysis-rigor) — Its data file check compares shipped data files with their source
 - [publish-skill](https://github.com/wan-huiyan/publish-skill) — Publish skills to GitHub and check the install lines
 
 ## Version History
+
+<details>
+<summary>6 versions, 1.0.0 to 1.4.0</summary>
 
 | Version | Date | Changes |
 |---------|------|---------|
@@ -148,6 +173,8 @@ bash "$S" path/to/repo -t terms.txt -n "123456 98765" --remote owner/repo
 | 1.3.0 | 2026-08-06 | Fixed the scanner lookup for plugin installs. SKILL.md invoked `scripts/leak_scan.sh` through a single hardcoded `~/.claude/skills/skill-anonymizer/` path, which does not exist when the skill is installed as a plugin, so the audit silently never ran. All three call sites now resolve across `$CLAUDE_PLUGIN_ROOT`, `~/.claude/skills/`, and the plugin cache, and report "not found - tried [the paths]" on a miss. The pre-push hook now fails closed. |
 | 1.2.0 | 2026-06-17 | Whole-repo leak audit: bundled `scripts/leak_scan.sh` (format-string currency, symbol-stripped raw figures, git history + tags + stale branches + GitHub release archives), semantic name-scan guidance, and a pre-push gate. |
 | 1.0.0 | 2026-03-31 | Initial release. Three-category scan, replacement rules, git-filter-repo workflow. Tested with planted client data and history cleaning scenarios. |
+
+</details>
 
 ## License
 
